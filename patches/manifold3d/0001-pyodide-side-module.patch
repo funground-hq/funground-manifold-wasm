@@ -1,0 +1,91 @@
+diff -ruN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -131,7 +131,10 @@
+   option(CMAKE_BUILD_TYPE "Build type" RelWithDebInfo)
+ endif()
+ 
+-if(EMSCRIPTEN)
++option(MANIFOLD_PYODIDE "Build the Python bindings as a Pyodide side module" OFF)
++if(EMSCRIPTEN AND MANIFOLD_PYODIDE)
++  message("Building for Pyodide: Python bindings as a side module, no threads")
++elseif(EMSCRIPTEN)
+   message("Building for Emscripten")
+   add_link_options(-sALLOW_MEMORY_GROWTH=1)
+   add_link_options(-sMAXIMUM_MEMORY=4294967296)
+@@ -154,6 +157,9 @@
+   set(MANIFOLD_PYBIND OFF)
+   set(BUILD_SHARED_LIBS OFF)
+ endif()
++if(EMSCRIPTEN AND MANIFOLD_PYODIDE)
++  set(BUILD_SHARED_LIBS OFF)
++endif()
+ 
+ if(CMAKE_EXPORT_COMPILE_COMMANDS AND NOT EMSCRIPTEN)
+   # for nixos
+diff -ruN a/bindings/CMakeLists.txt b/bindings/CMakeLists.txt
+--- a/bindings/CMakeLists.txt
++++ b/bindings/CMakeLists.txt
+@@ -16,7 +16,7 @@
+   add_subdirectory(c)
+ endif()
+ 
+-if(NOT EMSCRIPTEN AND MANIFOLD_PYBIND)
++if((NOT EMSCRIPTEN OR MANIFOLD_PYODIDE) AND MANIFOLD_PYBIND)
+   add_subdirectory(python)
+ endif()
+ 
+diff -ruN a/bindings/python/manifold3d.cpp b/bindings/python/manifold3d.cpp
+--- a/bindings/python/manifold3d.cpp
++++ b/bindings/python/manifold3d.cpp
+@@ -964,7 +964,7 @@
+           [](const MeshGL64& self) {
+             return nb::ndarray<nb::numpy, const double, nb::c_contig>(
+                 self.vertProperties.data(),
+-                {self.vertProperties.size() / self.numProp, self.numProp},
++                {static_cast<size_t>(self.vertProperties.size() / self.numProp), static_cast<size_t>(self.numProp)},
+                 nb::handle());
+           },
+           nb::rv_policy::reference_internal)
+diff -ruN a/cmake/manifoldDeps.cmake b/cmake/manifoldDeps.cmake
+--- a/cmake/manifoldDeps.cmake
++++ b/cmake/manifoldDeps.cmake
+@@ -123,6 +123,10 @@
+     set(MANIFOLD_PYBIND_STUBGEN OFF)
+     message("AddressSanitizer detected, Python stub generation disabled")
+   endif()
++  if(EMSCRIPTEN)
++    # stubgen imports the module, and the build machine cannot run a wasm side module
++    set(MANIFOLD_PYBIND_STUBGEN OFF)
++  endif()
+ 
+   if(NOT MANIFOLD_USE_BUILTIN_NANOBIND)
+     execute_process(
+diff -ruN a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -26,8 +26,8 @@
+ 
+ [build-system]
+ requires = [
+-    "nanobind>=2.2.0,<4.0.0",
+-    "scikit-build-core",
++    "nanobind==3.1.0",
++    "scikit-build-core==1.2.0",
+ ]
+ build-backend = "scikit_build_core.build"
+ 
+@@ -45,11 +45,11 @@
+     "oneTBB", # we may have this when we build with cibuildwheel
+ ]
+ wheel.packages = ["manifold3d"]
+-cmake.args = ["-DMANIFOLD_PYBIND=ON", "-DMANIFOLD_CBIND=OFF", "-DMANIFOLD_PAR=ON", "-DMANIFOLD_TEST=OFF", "-DBUILD_SHARED_LIBS=OFF"]
++cmake.args = ["-DMANIFOLD_PYBIND=ON", "-DMANIFOLD_CBIND=OFF", "-DMANIFOLD_PAR=OFF", "-DMANIFOLD_TEST=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DMANIFOLD_PYODIDE=ON", "-DMANIFOLD_JSBIND=OFF"]
+ # Fetch and statically link TBB, so building from the sdist doesn't need it
+ # installed. Pass -Ccmake.define.MANIFOLD_USE_BUILTIN_TBB=OFF to use a system
+ # TBB instead.
+-cmake.define.MANIFOLD_USE_BUILTIN_TBB = "ON"
++cmake.define.MANIFOLD_USE_BUILTIN_TBB = "OFF"
+ install.components = ["bindings"]
+ 
+ [tool.cibuildwheel]
