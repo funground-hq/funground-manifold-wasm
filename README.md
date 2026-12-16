@@ -49,6 +49,19 @@ Every version and URL is in `scripts/versions.env`.
 **Not verified:** a GitHub Actions run of `build.yml`; a real browser (only Node); funground's `solid` library itself in
 Pyodide (that needs funground-web's runtime to carry this wheel).
 
+## Releasing (by hand only)
+
+A release is made by the `release` workflow, which nothing starts on its own (the maintainer's rule, 16 Dec):
+
+1. Write `releases/<version>.md`: a first line `# <title>`, then the notes. Merge it to `main`.
+2. Take the wheel's sha256 from the `build` run on that `main` commit (its log prints it).
+3. Actions > **release** > **Run workflow** on `main`, with the version (`0.1.0`) and that sha256.
+
+The workflow builds the wheel again and **stops without publishing if its sha256 differs**. Because the build is
+byte-reproducible, the released wheel is exactly the one CI tested. It runs the smoke test, then creates tag
+`v<version>` and a release with the wheel, `SHA256SUMS`, manifold3d's licence (Apache-2.0) and nanobind's
+(BSD-3-Clause; nanobind is compiled into the wheel). It refuses a version that is already released.
+
 ## Licences
 manifold (Apache-2.0, this repository's `LICENSE`; the patch is a change to it under the same licence), nanobind
 (BSD-3-Clause, statically linked into the wheel). The scripts in `scripts/env.sh` and `scripts/setup_toolchain.sh` come
