@@ -2,9 +2,9 @@
 A WebAssembly (Pyodide) build of manifold3d for funground's `solid` library
 
 Epic E-60 (printable solids), story S-449; spike 41 (S-447), decision D-220, ADR-009 (in the maintainer's records). Builds **manifold3d 4.0.0** as a wheel
-for **Pyodide 314.0.7** (CPython 3.14.2, Emscripten 5.0.3, wheel tag `pyemscripten_2026_0_wasm32`), so that a sketch
+for **Pyodide 314.0.8** (CPython 3.14.2, Emscripten 5.0.3, wheel tag `pyemscripten_2026_0_wasm32`), so that a sketch
 that says `from funground import solid` runs in Play as it does on a computer. The toolchain and the layout are
-[funground-cairo-wasm](https://github.com/funground-hq/funground-cairo-wasm)'s, so both build for the same Pyodide.
+[funground-cairo-wasm](https://github.com/funground-hq/funground-cairo-wasm)'s. cairo-wasm stays on 314.0.7; the two builds share the ABI, 2026_0, so their wheels load in the same Pyodide.
 
 ## Prerequisites
 Linux x86-64 with bash, git, curl, cmake, ninja, patch, node 22 or newer (smoke test) and either `uv` or Python 3.14.
@@ -45,6 +45,14 @@ Every version and URL is in `scripts/versions.env`.
 - `test/node/smoke.mjs` on Node 24.19 with the Pyodide 314.0.7 release: `SMOKE OK`. A tag (plate, hole, raised star):
   status no error, genus 1, volume 5513.95 mm³, bounding box 60 × 30 × 5; a revolved vase 45166.3 mm³; an intersection;
   3,496 triangles after refining. All equal to the native wheel. Load 2.6 s; the calls 46 to 61 ms (6 ms natively).
+
+## Verified (16 Dec 2026): Pyodide 314.0.8
+
+Checked against Pyodide 314.0.8, which Play will move to (the maintainer's decision Q6, 16 Dec; FS-S-005). Its cross-build environment pins the same Emscripten (5.0.3), CPython
+(3.14.2) and ABI (`2026_0`) as 314.0.7, so `scripts/versions.env` changes only `PYODIDE_VERSION`. The wheel built
+against it is **byte-identical to 0.1.0's**: sha256 `f2daf44dce119e47b39b0cd847add995d496f2cf4871333757c2f3134b97ccf3`.
+`test/node/smoke.mjs` on Node 22.23 with the Pyodide 314.0.8 release: `SMOKE OK`, the same numbers as above; load
+2.3 s, the calls 48 ms. The one released wheel serves both 314.0.7 and 314.0.8. pyodide-build stays at 0.39.1.
 
 **Not verified:** a GitHub Actions run of `build.yml`; a real browser (only Node); funground's `solid` library itself in
 Pyodide (that needs funground-web's runtime to carry this wheel).
