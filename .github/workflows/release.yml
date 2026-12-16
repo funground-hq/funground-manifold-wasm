@@ -1,0 +1,128 @@
+name: release
+
+# Manual only (maintainer, 16 Dec): Actions > release > Run workflow. Nothing runs it on a push or a tag.
+# It builds the wheel from the commit it is run on, refuses to publish unless the wheel's sha256 equals the one
+# given (the build is byte-reproducible, so a release is the exact wheel CI and local builds made), runs the
+# smoke test, then creates tag v<version> and a release with the wheel, SHA256SUMS, both licences and the notes
+# in releases/<version>.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, without the v (for example 0.1.0); releases/<version>.md must exist"
+        required: true
+      expected_sha256:
+        description: "The wheel's expected sha256 (from a build CI run on main)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write          # this job only: to create the tag and the release
+    env:
+      VERSION: ${{ inputs.version }}
+      EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+      DOWNLOADS: ${{ github.workspace }}/downloads
+      EMSDK_DIR: ${{ github.workspace }}/build/emsdk
+      VENV_DIR: ${{ github.workspace }}/.venv314
+      PYODIDE_XBUILDENV_PATH: ${{ github.workspace }}/build/xbuildenv
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the inputs before building
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must look like 0.1.0, not '$VERSION'"; exit 1; }
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "expected_sha256 must be 64 hex digits"; exit 1; }
+          [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "run it on main, not $GITHUB_REF"; exit 1; }
+          test -f "releases/$VERSION.md" || { echo "releases/$VERSION.md is missing: write the notes first"; exit 1; }
+          head -1 "releases/$VERSION.md" | grep -q '^# ' || { echo "releases/$VERSION.md must start with '# <title>'"; exit 1; }
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release v$VERSION already exists"; exit 1
+          fi
+
+      - name: Read pinned versions
+        run: |
+          set -euo pipefail
+          source scripts/versions.env
+          {
+            echo "EMSCRIPTEN_VERSION=$EMSCRIPTEN_VERSION"
+            echo "PYODIDE_VERSION=$PYODIDE_VERSION"
+          } >> "$GITHUB_ENV"
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build cmake make patch bzip2 curl git
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch sources (and the Pyodide release), verify sha256
+        run: FETCH_DIST=1 scripts/fetch_sources.sh
+
+      - name: Set up toolchain (emsdk, venv, pyodide-build, xbuildenv)
+        run: scripts/setup_toolchain.sh
+
+      - name: Build the manifold3d wheel
+        run: scripts/build_wheel.sh
+
+      - name: The wheel must be the expected one
+        run: |
+          set -euo pipefail
+          wheels=(dist/*.whl)
+          [[ ${#wheels[@]} -eq 1 ]] || { echo "expected one wheel, found ${#wheels[@]}"; exit 1; }
+          actual=$(sha256sum "${wheels[0]}" | cut -d' ' -f1)
+          echo "built:    $actual"
+          echo "expected: $EXPECTED_SHA256"
+          [[ "$actual" == "$EXPECTED_SHA256" ]] || { echo "sha256 differs: not publishing"; exit 1; }
+
+      - name: Unpack the Pyodide release
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pyodide-dist"
+          tar xjf "downloads/pyodide-${PYODIDE_VERSION}.tar.bz2" -C "$RUNNER_TEMP/pyodide-dist"
+
+      - name: Node smoke test (the numbers must equal the native wheel's)
+        run: node test/node/smoke.mjs "$RUNNER_TEMP/pyodide-dist/pyodide" dist/manifold3d-*.whl
+
+      - name: Gather the release files
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp dist/*.whl release/
+          (cd release && sha256sum *.whl > SHA256SUMS)
+          cp LICENSE release/LICENSE-manifold3d-Apache-2.0.txt
+          # nanobind is compiled into the wheel; its BSD-3-Clause notice goes with it. The version is the patch's pin.
+          python -m pip download --no-deps --only-binary=:all: -d "$RUNNER_TEMP/nb" "nanobind==3.1.0"
+          python -m zipfile -e "$RUNNER_TEMP"/nb/nanobind-3.1.0-*.whl "$RUNNER_TEMP/nb/x"
+          cp "$RUNNER_TEMP/nb/x/nanobind-3.1.0.dist-info/licenses/LICENSE" release/LICENSE-nanobind-BSD-3-Clause.txt
+          ls -l release
+
+      - name: Create the tag and the release
+        run: |
+          set -euo pipefail
+          # releases/<version>.md: the first line "# <title>" is the release's title, the rest its notes
+          first=$(head -1 "releases/$VERSION.md")
+          [[ "$first" == "# "* ]] || { echo "releases/$VERSION.md must start with '# <title>'"; exit 1; }
+          tail -n +2 "releases/$VERSION.md" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "${first#\# }" \
+            --notes-file "$RUNNER_TEMP/notes.md"
