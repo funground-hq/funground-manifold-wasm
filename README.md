@@ -38,8 +38,10 @@ Every version and URL is in `scripts/versions.env`.
 | `cmake/manifoldDeps.cmake`: no stubs under Emscripten | nanobind's stub generator imports the module on the build machine, which cannot load a wasm side module. |
 
 ## Verified (15 Dec 2026, Linux cloud sandbox)
-- The wheel: 406,627 bytes, built in about 35 s. Two builds gave the same size and different sha256 (not yet
-  reproducible byte for byte; to look at before a release).
+- The wheel: 406,627 bytes, built in about 35 s. Byte for byte reproducible on one machine: the files inside three
+  earlier builds were identical and only the zip's stored times differed, so `SOURCE_DATE_EPOCH` in
+  `scripts/versions.env` fixes them; two builds a minute apart then gave one sha256,
+  `f2daf44dce119e47b39b0cd847add995d496f2cf4871333757c2f3134b97ccf3`.
 - `test/node/smoke.mjs` on Node 24.19 with the Pyodide 314.0.7 release: `SMOKE OK`. A tag (plate, hole, raised star):
   status no error, genus 1, volume 5513.95 mm³, bounding box 60 × 30 × 5; a revolved vase 45166.3 mm³; an intersection;
   3,496 triangles after refining. All equal to the native wheel. Load 2.6 s; the calls 46 to 61 ms (6 ms natively).

@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/env.sh
 activate_toolchain
+export SOURCE_DATE_EPOCH     # from versions.env: fixed file times in the wheel
 src="build/manifold3d-$MANIFOLD3D_VERSION"
 rm -rf "$src" && mkdir -p build dist
 tar -xzf "$DOWNLOADS/manifold3d-$MANIFOLD3D_VERSION.tar.gz" -C build
